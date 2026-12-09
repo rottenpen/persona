@@ -6,14 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/db"
 	"github.com/nwverse/persona/server/internal/devicewire"
 	"github.com/nwverse/persona/server/internal/proto"
 )
 
-// G1: In an ordinary registered space, tagging timeout uses only the space's default categories (no card, no
-// OwnerProposal). Handing text to one's own custody descendant stays inside the boundary even when tagged sensitive,
-// while the health space (whose default category is health) still confirms every hand-off including to its own child.
+// G1: ordinary-space tagging timeout uses default categories; own-custody handoffs stay inside, health still confirms.
 func TestPrivacyDecideSpaceTimeoutAndCustodyBoundary(t *testing.T) {
 	ctx := context.Background()
 	s, f, _ := infoUseService(t)
@@ -31,7 +30,6 @@ func TestPrivacyDecideSpaceTimeoutAndCustodyBoundary(t *testing.T) {
 	)
 	s.recordSubagentLink("box", "child-plain", "qa-machine", "qa-plain-1", proto.SubagentOriginA2A)
 	s.recordSubagentLink("box", "child-health", "qa-machine", "qa-health-1", proto.SubagentOriginA2A)
-
 	// 1. Tagging failure/timeout in ordinary space -> uses default (general), no card, consistent across repeats
 	// (even outside the custody boundary).
 	f.mu.Lock()
@@ -47,7 +45,6 @@ func TestPrivacyDecideSpaceTimeoutAndCustodyBoundary(t *testing.T) {
 	if len(s.pendingQuestions()) != 0 {
 		t.Fatalf("timeout in ordinary space raised unexpected card: %+v", s.pendingQuestions())
 	}
-
 	// 2. Tagged sensitive text handed to own custody descendant -> inside boundary, no card.
 	f.mu.Lock()
 	f.infoTagFails = false
@@ -58,7 +55,6 @@ func TestPrivacyDecideSpaceTimeoutAndCustodyBoundary(t *testing.T) {
 	if err != nil || !ok || outcome != "" {
 		t.Fatalf("sensitive text to own custody descendant got ok=%v outcome=%q err=%v", ok, outcome, err)
 	}
-
 	// 3. Same sensitive text handed to an unowned agent -> outside boundary, OwnerProposal card.
 	done := make(chan bool, 1)
 	go func() {
@@ -76,7 +72,6 @@ func TestPrivacyDecideSpaceTimeoutAndCustodyBoundary(t *testing.T) {
 	if <-done {
 		t.Fatal("declined outside-boundary sensitive send succeeded")
 	}
-
 	// 4. Health space (default category health) still confirms even when handing to its own custody descendant.
 	doneHealth := make(chan bool, 1)
 	go func() {
@@ -96,9 +91,7 @@ func TestPrivacyDecideSpaceTimeoutAndCustodyBoundary(t *testing.T) {
 	}
 }
 
-// G5: A space's task_plan does not revert to waiting for Start on tagging timeout, and supervisor auto-start checks
-// whether the dispatching conversation holds a supervision role whose capability ceiling covers the plan (preserving
-// user-configured Start gates).
+// G5: space task_plan auto-start follows the supervisor role and the unified caller capability ceiling.
 func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 	ctx := context.Background()
 	st := &planStartInfoStore{
@@ -121,7 +114,6 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 		proto.Session{SessionID: "space-member", MachineID: "server", Assistant: true, Space: "qa-plain", Status: proto.StatusIdle},
 		proto.Session{SessionID: "space-lead", MachineID: "server", Assistant: true, Space: "qa-plain", PermissionMode: "acceptEdits", Status: proto.StatusIdle},
 	)
-
 	// 1. Read-only task_plan from an ordinary space conversation auto-starts even when tagging fails/times out.
 	roArgs := planArgsWithOverrides(t, map[string]any{
 		"title": "Read space notes", "cwd": "/code/space-ro", "readonly": true, "permission": "plan",
@@ -133,7 +125,6 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 	if !strings.Contains(res, "without asking") {
 		t.Fatalf("readonly space task_plan reverted to Start card on tagging timeout: %s", res)
 	}
-
 	// 2. Space lead with acceptEdits (workspace) ceiling auto-starts a workspace writable plan.
 	workspaceArgs, err := json.Marshal(map[string]any{"tasks": []map[string]any{{
 		"title":      "Edit space report",
@@ -167,5 +158,14 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 	}
 	if strings.Contains(res, "without asking") || !strings.Contains(res, "needs the user's Start") {
 		t.Fatalf("over-ceiling plan auto-started instead of waiting for Start: %s", res)
+	}
+
+	// 4. Every entry reads the same ceiling, and a Custody snapshot outranks the live fallback.
+	if level, source := s.callerCapabilityCeiling(ctx, "server", "space-lead"); level != "workspace" || source != "session_mode" {
+		t.Fatalf("space-lead ceiling = %q/%q, want workspace/session_mode", level, source)
+	}
+	s.recordCustodyResolvedLaunch(ctx, "server", "readonly-child", assistantwire.ResolvedLaunchWire{Capability: "readonly", LegacyMode: "plan"}, launchCustodyMeta{Origin: "a2a_send"})
+	if level, source := s.callerCapabilityCeiling(ctx, "server", "readonly-child"); level != "readonly" || source != "custody" {
+		t.Fatalf("child ceiling = %q/%q, want readonly/custody", level, source)
 	}
 }
