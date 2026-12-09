@@ -1199,7 +1199,10 @@ func (s *Service) callerCapabilityCeiling(ctx context.Context, machine, sessionI
 			return level, "source_permission"
 		}
 	}
-	home := cmp.Or(machine, s.directionMachine(ctx, s.settings(ctx), sessionID))
+	home := machine
+	if home == "" {
+		home = s.directionMachine(ctx, s.settings(ctx), sessionID)
+	}
 	if home != "" {
 		c, ok := s.nodeSession(home, sessionID)
 		if !ok && !s.isMain(ctx, sessionID) {
