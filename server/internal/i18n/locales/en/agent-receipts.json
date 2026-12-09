@@ -9,5 +9,7 @@
   "perm_prefix_chain": "A supervising conversation above your dispatching conversation on the custody chain rejected this tool call.",
   "perm_prefix_policy": "Your resolved capability level automatically denied this tool call before any card was created; this is a capability-policy decision, not an action by the owner.",
   "perm_prefix_default": "This permission request was not answered in time and the configured default was applied.",
+  "readonly_plan_exit_feedback": "This task is read-only. Stay in plan mode; do not submit a plan for implementation or ask to leave plan mode.",
+  "readonly_write_feedback": "This task is read-only. Do not write files, redirect output, change configuration or run mutating commands. Use reading and search tools and report through Persona.",
   "feedback_label": " Feedback: "
 }
