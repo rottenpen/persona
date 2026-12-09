@@ -114,7 +114,6 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 		proto.Session{SessionID: "space-member", MachineID: "server", Assistant: true, Space: "qa-plain", Status: proto.StatusIdle},
 		proto.Session{SessionID: "space-lead", MachineID: "server", Assistant: true, Space: "qa-plain", PermissionMode: "acceptEdits", Status: proto.StatusIdle},
 	)
-	// 1. Read-only task_plan from an ordinary space conversation auto-starts even when tagging fails/times out.
 	roArgs := planArgsWithOverrides(t, map[string]any{
 		"title": "Read space notes", "cwd": "/code/space-ro", "readonly": true, "permission": "plan",
 	})
@@ -125,7 +124,6 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 	if !strings.Contains(res, "without asking") {
 		t.Fatalf("readonly space task_plan reverted to Start card on tagging timeout: %s", res)
 	}
-	// 2. Space lead with acceptEdits (workspace) ceiling auto-starts a workspace writable plan.
 	workspaceArgs, err := json.Marshal(map[string]any{"tasks": []map[string]any{{
 		"title":      "Edit space report",
 		"prompt":     "Update report draft",
@@ -147,7 +145,6 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 		t.Fatalf("space lead within capability ceiling did not auto-start: %s", res)
 	}
 
-	// 3. Space lead whose attested ceiling is prompting (workspace) cannot auto-start a bypassPermissions plan.
 	bypassArgs := planArgsWithOverrides(t, map[string]any{
 		"title": "Deploy service", "cwd": "/code/space-bypass", "readonly": false, "permission": "bypassPermissions",
 	})
@@ -167,5 +164,8 @@ func TestSpaceTaskPlanTimeoutAndCapabilityCeilingAutoStart(t *testing.T) {
 	s.recordCustodyResolvedLaunch(ctx, "server", "readonly-child", assistantwire.ResolvedLaunchWire{Capability: "readonly", LegacyMode: "plan"}, launchCustodyMeta{Origin: "a2a_send"})
 	if level, source := s.callerCapabilityCeiling(ctx, "server", "readonly-child"); level != "readonly" || source != "custody" {
 		t.Fatalf("child ceiling = %q/%q, want readonly/custody", level, source)
+	}
+	if _, err := s.a2aLaunchPermissionMode(ctx, a2aRef{Machine: "server", Session: "readonly-child"}, "default"); err == nil {
+		t.Fatal("a2a default-mode launch escaped the same Custody ceiling")
 	}
 }
